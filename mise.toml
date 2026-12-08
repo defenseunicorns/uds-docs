@@ -1,0 +1,39 @@
+# Copyright 2026 Defense Unicorns
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+[tools]
+node = "26.14.0"
+hk = "2.15.0"
+
+[tasks.deps]
+description = "Install npm dependencies from the lockfile"
+run = "npm ci"
+
+[tasks.dev]
+description = "Start the Astro development server"
+run = "npm run dev"
+
+[tasks.build]
+description = "Import upstream docs, check, and build the site"
+run = "npm run build"
+
+[tasks.preview]
+description = "Serve the built site locally"
+run = "npm run preview"
+
+[tasks.test]
+description = "Run unit and Playwright E2E tests"
+run = "npm test"
+raw = true
+
+[tasks."test:unit"]
+description = "Run unit tests"
+run = "npm run test:unit"
+
+[tasks."playwright:install"]
+description = "Install Chromium for Playwright"
+run = "npm exec --no -- playwright install chromium"
+
+[tasks."validate:renovate"]
+description = "Validate the Renovate configuration"
+run = "npx --yes --package renovate@45.9.1 -- renovate-config-validator --no-global renovate.json5"
