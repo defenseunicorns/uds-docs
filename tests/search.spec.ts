@@ -84,11 +84,10 @@ test.describe('Search', () => {
     await page.locator(selectors.filterButton).filter({ hasText: 'CLI' }).click();
     await waitForFilterToSettle(page);
 
-    const hrefs = await getVisibleResultHrefs(page);
-    expect(hrefs.length).toBeGreaterThan(0);
-    for (const href of hrefs) {
-      expect(href, `Expected CLI page but got ${href}`).toMatch(/^\/cli\//);
-    }
+    await expect.poll(async () => {
+      const hrefs = await getVisibleResultHrefs(page);
+      return hrefs.length > 0 && hrefs.every(href => href.startsWith('/cli/'));
+    }, { message: 'Expected at least one visible result and only CLI pages', timeout: 15_000 }).toBe(true);
   });
 
   test('filtering to Core only shows results linking to /core/ pages', async ({ page }) => {
