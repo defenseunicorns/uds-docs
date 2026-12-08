@@ -14,8 +14,22 @@
     {
       "matchManagers": ["npm"],
       "matchFileNames": ["package-lock.json"],
+      "matchPackageNames": ["!typescript", "!@astrojs/check"],
       "groupName": "All npm dependencies",
       "groupSlug": "npm-dependencies"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["typescript"],
+      // Remove once @astrojs/check supports TypeScript 7.
+      "allowedVersions": "<7"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@astrojs/check"],
+      "prBodyNotes": [
+        "**TypeScript 7 compatibility:** Run `npm view @astrojs/check@{{newVersion}} peerDependencies.typescript`. If the range includes TypeScript 7, remove the `<7` Renovate cap in a follow-up and verify the upgrade with `astro check`, the build, and E2E."
+      ]
     },
     {
       "enabled": false,
