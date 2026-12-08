@@ -3,7 +3,7 @@ import { test as base, expect } from '@playwright/test';
 export const selectors = {
   // Header
   header: '.header',
-  themeSelect: 'starlight-theme-select select',
+  themeSelect: 'starlight-theme-select:defined select',
   searchButton: 'button[aria-label="Search"]',
 
   // Search
@@ -21,7 +21,7 @@ export const selectors = {
   sidebarSummary: '#starlight__sidebar details > summary',
   sidebarLink: '#starlight__sidebar a[href]',
   currentPage: '#starlight__sidebar [aria-current="page"]',
-  productDropdownButton: '.starlight-sidebar-topics-dropdown-button',
+  productDropdownButton: 'starlight-sidebar-topics-dropdown:defined .starlight-sidebar-topics-dropdown-button',
   productDropdownMenu: '.starlight-sidebar-topics-dropdown-menu',
   productDropdownItem: '.starlight-sidebar-topics-dropdown-item',
 
