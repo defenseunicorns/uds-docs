@@ -13,6 +13,12 @@
   "packageRules": [
     {
       "matchManagers": ["npm"],
+      "matchFileNames": ["package.json"],
+      "matchDepTypes": ["dependencies", "devDependencies"],
+      "rangeStrategy": "pin"
+    },
+    {
+      "matchManagers": ["npm"],
       "matchFileNames": ["package-lock.json"],
       "matchPackageNames": ["!typescript", "!@astrojs/check"],
       "groupName": "All npm dependencies",
