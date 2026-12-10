@@ -1,14 +1,6 @@
 import { test, expect, selectors } from './fixtures';
 
-/**
- * Wait for the product filter to finish auto-loading all results.
- * The filter loads all pagefind batches before applying display:none,
- * so we wait until no load-more button remains and the spinner is gone.
- */
 async function waitForFilterToSettle(page: import('@playwright/test').Page) {
-  // Wait for auto-loading spinner to finish
-  await expect(page.locator('.search-loading')).not.toHaveClass(/visible/, { timeout: 15_000 });
-  // Wait for load-more button to disappear (all results loaded)
   await expect(page.locator('.pagefind-ui__button')).toHaveCount(0, { timeout: 15_000 });
 }
 
@@ -54,7 +46,7 @@ test.describe('Search', () => {
     }
   });
 
-  test('searching and clicking a result navigates to that page', async ({ page }) => {
+  test('search can be reopened after navigating to a result', async ({ page }) => {
     await page.goto('/core/');
 
     await page.locator(selectors.searchButton).click();
@@ -63,6 +55,7 @@ test.describe('Search', () => {
     const firstResult = page.locator(`${selectors.searchResult}:visible`).first();
     await expect(firstResult).toBeVisible({ timeout: 10_000 });
     await waitForFilterToSettle(page);
+    const documentStart = await page.evaluate(() => performance.timeOrigin);
 
     const href = await firstResult.locator('a').first().getAttribute('href');
     expect(href).toBeTruthy();
@@ -72,6 +65,44 @@ test.describe('Search', () => {
 
     await expect(page).toHaveURL(href as string);
     await expect(page.locator(selectors.searchDialog)).not.toBeVisible();
+    await expect(page.locator(selectors.searchInput)).toHaveValue('');
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
+
+    await page.locator(selectors.searchButton).click();
+    await expect(page.locator(selectors.filterContainer)).toBeVisible();
+    await page.locator(selectors.searchInput).fill('local demo');
+    await expect(firstResult).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(selectors.searchInput)).toHaveCount(1);
+  });
+
+  test('bundle search keeps pending results out of the scroll area', async ({ page }) => {
+    let releaseFragments!: () => void;
+    const pendingFragments = new Promise<void>(resolve => { releaseFragments = resolve; });
+    await page.route('**/*.pf_fragment', async route => {
+      await pendingFragments;
+      await route.continue();
+    });
+
+    await page.goto('/core/');
+    await page.locator(selectors.searchButton).click();
+    const visibleResults = page.locator(`${selectors.searchResult}:visible`);
+    try {
+      await page.locator(selectors.searchInput).fill('bundle');
+      await expect(page.locator('.pagefind-ui__loading').first()).toBeAttached();
+      await expect(visibleResults).toHaveCount(0);
+      await expect(page.locator('.pagefind-ui__button')).not.toBeVisible();
+    } finally {
+      releaseFragments();
+    }
+
+    await expect(visibleResults.first()).toBeVisible({ timeout: 15_000 });
+    const scrollArea = page.locator('dialog .dialog-frame');
+    await expect.poll(() => scrollArea.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(600);
+    await scrollArea.hover();
+    await page.mouse.wheel(0, 600);
+    await expect.poll(() => scrollArea.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+    await waitForFilterToSettle(page);
+    expect(await scrollArea.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
   });
 
   test('filtering to CLI only shows results linking to /cli/ pages', async ({ page }) => {
