@@ -71,18 +71,14 @@ import Default from '@astrojs/starlight/components/Search.astro';
     color: var(--sl-color-gray-2);
     font-style: italic;
   }
-  .search-loading { justify-content: center; padding: 1.5rem 0; display: none; }
-  .search-loading.visible { display: flex; }
-  .search-spinner {
-    width: 1.25rem; height: 1.25rem;
-    border: 2px solid var(--sl-color-gray-5);
-    border-top-color: var(--sl-color-accent);
-    border-radius: 50%;
-    animation: search-spin 0.6s linear infinite;
+  site-search .dialog-frame {
+    scrollbar-gutter: stable;
   }
-  @keyframes search-spin { to { transform: rotate(360deg); } }
-  .pagefind-ui__results { transition: opacity 0.1s ease; }
-  .pagefind-ui__results.loading { opacity: 0; }
+  #starlight__search .pagefind-ui__result:not([data-search-match="true"]),
+  #starlight__search [data-search-scoped] .pagefind-ui__button,
+  #starlight__search .pagefind-ui__results-area:has(.pagefind-ui__results.stale) {
+    display: none;
+  }
   /* Version filter panel is hidden — version scoping is applied programmatically.
      Users never need to see or interact with the filter panel directly. */
   .pagefind-ui__filter-panel { display: none !important; }
@@ -129,9 +125,6 @@ import Default from '@astrojs/starlight/components/Search.astro';
   // Saved on first product-filtered render, reset when the user starts a new search.
   let savedPagefindCount: string | null = null;
 
-  // When true, the observer uses a near-zero debounce to rapidly exhaust load-more batches.
-  let autoLoadingForCount = false;
-
   // Detect the version the user is currently viewing from the page URL.
   // Configured channel pages use their branch name; all latest release pages share "latest" so the
   // search scope works across products with different release numbers.
@@ -152,135 +145,40 @@ import Default from '@astrojs/starlight/components/Search.astro';
 
   let pageVersion = detectPageVersion(window.location.pathname);
 
-  // Track active observer/timer so they can be cleaned up on navigation.
+  // Disconnect the mount or results observer when Astro replaces the search dialog.
   let activeObserver: MutationObserver | null = null;
-  let waitTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // Set to true by astro:before-swap to detect SPA navigations in astro:page-load.
-  let pendingSpaPagefindInit = false;
-
-  // ID of any pending requestIdleCallback (or setTimeout fallback) for PagefindUI init.
-  // Cancelled in astro:before-swap to prevent stale callbacks from firing against new DOM.
-  let pendingIdleId: number | null = null;
-
-  // The active PagefindUI instance. Stored so we can attempt teardown before re-init.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let pagefindInstance: any = null;
-
-  // Clean up stale observer, retry timer, and pending idle callback before each swap.
-  // Without this, detached DOM trees would be kept alive by the old observer, and a
-  // stale idle callback from a previous navigation could fire against the new DOM.
   document.addEventListener('astro:before-swap', () => {
-    clearTimeout(waitTimer);
     if (activeObserver) {
       activeObserver.disconnect();
       activeObserver = null;
     }
-    if (pendingIdleId !== null) {
-      if (window.cancelIdleCallback) {
-        window.cancelIdleCallback(pendingIdleId);
-      } else {
-        clearTimeout(pendingIdleId);
-      }
-      pendingIdleId = null;
-    }
-    pagefindInstance?.destroy?.();
-    pagefindInstance = null;
-    pendingSpaPagefindInit = true;
   });
 
-  // Initialize topic filter functionality.
-  // Uses astro:page-load (fires on both initial MPA load and Client Router SPA navigations)
-  // so the search filter re-initializes correctly when navigating between products.
-  document.addEventListener('astro:page-load', () => {
+  function initializeSearchFilters() {
     // Re-detect product/version for the current page after SPA navigation
     currentFilter = detectDefaultFilter();
     pageVersion = detectPageVersion(window.location.pathname);
     savedPagefindCount = null;
-    autoLoadingForCount = false;
 
-    // Defined here (before the SPA block) so the onIdle closure can reference it.
-    // On the SPA path it is called from inside onIdle after PagefindUI mounts,
-    // guaranteeing the form element exists when polling starts.
-    // On the initial load path it is called directly at the end of this handler.
-    let retries = 0;
-    const waitForPagefindUI = () => {
-      const pagefindForm = document.querySelector('.pagefind-ui__form');
-      if (pagefindForm) {
-        injectTopicFilter(pagefindForm);
-        setupFilterBehavior(pagefindForm);
-      } else if (retries++ < 50) {
-        waitTimer = setTimeout(waitForPagefindUI, 100);
-      } else {
-        console.warn('Search: Pagefind UI form not found after 5s — product filter not injected.');
-      }
+    const search = document.querySelector('#starlight__search');
+    if (!search) return;
+
+    // Starlight mounts Pagefind during idle, which has no fixed deadline.
+    const attachFilters = () => {
+      const pagefindForm = search.querySelector('.pagefind-ui__form');
+      if (!pagefindForm) return;
+      activeObserver?.disconnect();
+      injectTopicFilter(pagefindForm);
+      setupFilterBehavior(pagefindForm);
     };
+    activeObserver = new MutationObserver(attachFilters);
+    activeObserver.observe(search, { childList: true, subtree: true });
+    attachFilters();
+  }
 
-    // WORKAROUND for upstream Starlight bug: the SiteSearch custom element constructor
-    // initializes PagefindUI inside window.addEventListener('DOMContentLoaded', ...), but
-    // DOMContentLoaded never re-fires after ClientRouter SPA swaps. We initialize directly.
-    //
-    // This mirrors the DOMContentLoaded handler in @astrojs/starlight Search.astro
-    // (SiteSearch constructor, lines 135-158). Must be kept in sync with upstream on
-    // Starlight upgrades.
-    //
-    // NOTE: pagefindUserConfig from 'virtual:starlight/pagefind-config' is not spread here
-    // because the virtual module type declarations are inaccessible in this component override
-    // context. This is safe as long as no pagefind options are set in astro.config.mjs. If
-    // custom pagefind config is ever added there, this block must be updated to include it
-    // or SPA search will silently diverge from initial-load search behavior.
-    if (pendingSpaPagefindInit && !import.meta.env.DEV) {
-      pendingSpaPagefindInit = false;
-      const siteSearch = document.querySelector<HTMLElement>('site-search');
-      if (siteSearch) {
-        const shouldStrip = siteSearch.dataset.stripTrailingSlash !== undefined;
-        const stripTrailingSlash = (path: string) => path.replace(/(.)\/(#.*)?$/, '$1$2');
-        const formatURL = shouldStrip ? stripTrailingSlash : (path: string) => path;
-        let translations: Record<string, string> = {};
-        try {
-          translations = JSON.parse(siteSearch.dataset.translations || '{}');
-        } catch (e) {
-          console.warn('Search: failed to parse translations from site-search element:', e);
-        }
-        // Use requestIdleCallback with a 2s timeout so the callback is guaranteed to fire
-        // within the waitForPagefindUI polling window (5s) even under CPU pressure.
-        const scheduleInit = (cb: () => void): number =>
-          window.requestIdleCallback
-            ? window.requestIdleCallback(cb as IdleRequestCallback, { timeout: 2000 })
-            : window.setTimeout(cb, 1);
-        pendingIdleId = scheduleInit(async () => {
-          pendingIdleId = null;
-          // @ts-expect-error — Missing types for @pagefind/default-ui package.
-          const { PagefindUI } = await import('@pagefind/default-ui');
-          pagefindInstance = new PagefindUI({
-            element: '#starlight__search',
-            baseUrl: import.meta.env.BASE_URL,
-            bundlePath: import.meta.env.BASE_URL.replace(/\/$/, '') + '/pagefind/',
-            showImages: false,
-            translations,
-            showSubResults: true,
-            processResult: (result: { url: string; sub_results: Array<{ url: string }> }) => {
-              result.url = formatURL(result.url);
-              result.sub_results = result.sub_results.map((sub_result) => {
-                sub_result.url = formatURL(sub_result.url);
-                return sub_result;
-              });
-            },
-          });
-          // Call waitForPagefindUI here — after PagefindUI has mounted — to guarantee
-          // the form element exists when polling starts, eliminating the race condition.
-          waitForPagefindUI();
-        });
-      } else {
-        console.warn('Search: <site-search> element not found after SPA navigation — PagefindUI not initialized.');
-      }
-      return;
-    }
-
-    // Initial page load: upstream SiteSearch DOMContentLoaded handler initializes PagefindUI.
-    // Poll until it mounts so the topic filter and filter behavior can be injected.
-    waitForPagefindUI();
-  });
+  initializeSearchFilters();
+  document.addEventListener('astro:after-swap', initializeSearchFilters);
 
   function injectTopicFilter(pagefindForm: Element) {
     if (pagefindForm.querySelector('.topic-filter-container')) return;
@@ -316,7 +214,7 @@ import Default from '@astrojs/starlight/components/Search.astro';
         filterButtonsContainer.querySelectorAll('.filter-button').forEach(btn => btn.classList.remove('active'));
         button.classList.add('active');
         currentFilter = value;
-        applyProductFilter();
+        applyProductFilter(pagefindForm, true);
       });
 
       filterButtonsContainer.appendChild(button);
@@ -348,51 +246,25 @@ import Default from '@astrojs/starlight/components/Search.astro';
   }
 
   function setupFilterBehavior(pagefindForm: Element) {
-    const pagefindContainer = (pagefindForm.closest('.pagefind-ui') ?? pagefindForm.parentElement ?? pagefindForm) as HTMLElement;
-
-    const loadingEl = document.createElement('div');
-    loadingEl.className = 'search-loading';
-    loadingEl.innerHTML = '<div class="search-spinner" aria-hidden="true"></div>';
-    pagefindContainer.appendChild(loadingEl);
-
-    const searchInput = pagefindForm.querySelector('.pagefind-ui__search-input') as HTMLInputElement | null;
+    const searchInput = pagefindForm.querySelector('.pagefind-ui__search-input');
     searchInput?.addEventListener('input', () => {
-      // New search query — reset all filter state for the new term.
       savedPagefindCount = null;
-      autoLoadingForCount = false;
-      if (searchInput.value.trim()) {
-        const resultsEl = pagefindContainer.querySelector('.pagefind-ui__results') as HTMLElement | null;
-        if (resultsEl) resultsEl.classList.add('loading');
-        loadingEl.classList.add('visible');
-      } else {
-        loadingEl.classList.remove('visible');
-      }
+      pagefindForm.querySelector('.pagefind-ui__results')?.classList.add('stale');
     });
 
-    let isInjecting = false;
     let filterTimer: ReturnType<typeof setTimeout> | undefined;
 
     activeObserver = new MutationObserver(() => {
-      if (isInjecting) return;
-      clearTimeout(filterTimer);
-      // During auto-loading for count, use a near-zero delay so batches are consumed rapidly.
-      // For normal search renders, keep the 50ms debounce to avoid processing partial updates.
-      const delay = autoLoadingForCount ? 5 : 50;
+      if (filterTimer !== undefined) return;
+      // Yield between batches so wheel and touch input can be handled.
       filterTimer = setTimeout(() => {
-        isInjecting = true;
-        // Skip expensive breadcrumb work while exhausting result batches. Version and
-        // product scoping are applied locally from each result URL so they do not depend
-        // on Pagefind's hidden native filter panel.
-        if (!autoLoadingForCount) injectBreadcrumbs();
-        applyProductFilter();
-        const resultsEl = pagefindContainer.querySelector('.pagefind-ui__results') as HTMLElement | null;
-        if (resultsEl) resultsEl.classList.remove('loading');
-        loadingEl.classList.remove('visible');
-        isInjecting = false;
-      }, delay);
+        filterTimer = undefined;
+        if (pagefindForm.isConnected) applyProductFilter(pagefindForm);
+      }, 0);
     });
 
-    activeObserver.observe(pagefindContainer, { childList: true, subtree: true });
+    activeObserver.observe(pagefindForm, { childList: true, subtree: true });
+    applyProductFilter(pagefindForm);
   }
 
   /**
@@ -421,26 +293,15 @@ import Default from '@astrojs/starlight/components/Search.astro';
       .join(' \u203a ');
   }
 
-  function injectBreadcrumbs() {
-    document.querySelectorAll('.pagefind-ui__result').forEach(result => {
-      if (result.querySelector('.result-breadcrumb')) return;
+  function injectBreadcrumb(result: Element, href: string) {
+    const title = result.querySelector('.pagefind-ui__result-title');
+    const breadcrumb = formatBreadcrumb(href);
+    if (!title || !breadcrumb) return;
 
-      const link = result.querySelector('a');
-      if (!link) return;
-
-      const href = link.getAttribute('href') || '';
-      const breadcrumb = formatBreadcrumb(href);
-      if (!breadcrumb) return;
-
-      const breadcrumbEl = document.createElement('p');
-      breadcrumbEl.className = 'result-breadcrumb';
-      breadcrumbEl.textContent = breadcrumb;
-
-      const title = result.querySelector('.pagefind-ui__result-title');
-      if (title) {
-        title.parentNode?.insertBefore(breadcrumbEl, title);
-      }
-    });
+    const breadcrumbEl = document.createElement('p');
+    breadcrumbEl.className = 'result-breadcrumb';
+    breadcrumbEl.textContent = breadcrumb;
+    title.before(breadcrumbEl);
   }
 
   function resultVersion(href: string): string {
@@ -466,80 +327,57 @@ import Default from '@astrojs/starlight/components/Search.astro';
     return version === pageVersion;
   }
 
-  // Apply version and product scope by hiding non-matching Pagefind results.
-  function applyProductFilter() {
-    const results = document.querySelectorAll('.pagefind-ui__result');
-    let visibleCount = 0;
+  // Reveal a result only after its link and breadcrumb are ready and in scope.
+  function applyProductFilter(form: Element, filterChanged = false) {
+    const scoped = Boolean(currentFilter || pageVersion !== 'current');
+    form.toggleAttribute('data-search-scoped', scoped);
+    const resultsList = form.querySelector('.pagefind-ui__results:not(.stale)');
+    if (!resultsList) return;
 
-    results.forEach(result => {
-      const link = result.querySelector('a');
-      if (link) {
-        const href = link.getAttribute('href') || '';
-        const visible = isResultMatchingVersion(href)
-          && (!currentFilter || isResultMatchingFilter(href, currentFilter));
-        (result as HTMLElement).style.display = visible ? '' : 'none';
-        if (visible) visibleCount++;
-      }
+    const readyResults = '.pagefind-ui__result:has(a.pagefind-ui__result-link)';
+    const unfilteredResults = `${readyResults}:not([data-search-match])`;
+    resultsList.querySelectorAll(filterChanged ? readyResults : unfilteredResults).forEach(result => {
+      const href = result.querySelector('a.pagefind-ui__result-link')?.getAttribute('href') ?? '';
+      const visible = isResultMatchingVersion(href)
+        && (!currentFilter || isResultMatchingFilter(href, currentFilter));
+      if (visible && !result.querySelector('.result-breadcrumb')) injectBreadcrumb(result, href);
+      result.setAttribute('data-search-match', String(visible));
     });
 
-    if (!currentFilter && pageVersion === 'current') {
-      // "All" — restore the original Pagefind total count if we previously modified it.
-      autoLoadingForCount = false;
-      if (savedPagefindCount !== null && results.length > 0) {
-        setResultCount(savedPagefindCount);
+    const message = form.querySelector('.pagefind-ui__results-area > .pagefind-ui__message');
+    if (!message) return;
+
+    const hasResults = Boolean(resultsList.querySelector('.pagefind-ui__result'));
+    if (!scoped) {
+      if (savedPagefindCount !== null && hasResults) {
+        setResultCount(message, savedPagefindCount);
       }
-      removeNoResultsMessage();
+      resultsList.querySelector('.no-filtered-results')?.remove();
       return;
     }
 
-    // A product filter is active — save the native total before we change it.
-    capturePagefindCount();
-
-    const loadMoreBtn = findLoadMoreButton();
-    if (loadMoreBtn) {
-      // More results exist — show "…" immediately so the user never sees the wrong total,
-      // then keep loading until all results are in the DOM.
-      // autoLoadingForCount reduces the observer debounce to 5ms for fast batch throughput.
-      setResultCount('\u2026');
-      autoLoadingForCount = true;
-      loadMoreBtn.click();
+    if (!hasResults) return;
+    savedPagefindCount ??= message.textContent?.match(/\d[\d,]*/)?.[0] ?? null;
+    const loadMore = form.querySelector<HTMLButtonElement>('.pagefind-ui__button');
+    if (loadMore || resultsList.querySelector('.pagefind-ui__loading')) {
+      setResultCount(message, '…');
+      loadMore?.click();
       return;
     }
 
-    // All available results are loaded — inject breadcrumbs for any results that were added
-    // during auto-loading (the observer skipped injectBreadcrumbs while autoLoadingForCount
-    // was true), then update the count to the true filtered total.
-    autoLoadingForCount = false;
-    injectBreadcrumbs();
-    setResultCount(visibleCount);
-
-    if (results.length > 0 && visibleCount === 0) {
-      showNoResultsMessage(currentFilter);
+    const visibleCount = resultsList.querySelectorAll('[data-search-match="true"]').length;
+    setResultCount(message, visibleCount);
+    if (visibleCount === 0) {
+      showNoResultsMessage(resultsList);
     } else {
-      removeNoResultsMessage();
+      resultsList.querySelector('.no-filtered-results')?.remove();
     }
   }
 
-  // Save the original Pagefind result count string (e.g. "42") before we modify it.
-  function capturePagefindCount() {
-    if (savedPagefindCount !== null) return;
-    const msg = document.querySelector('.pagefind-ui__message:not(.no-filtered-results)');
-    if (msg) {
-      const match = (msg.textContent || '').match(/\d[\d,]*/);
-      if (match) savedPagefindCount = match[0];
-    }
-  }
-
-  // Returns the Pagefind "load more" button if it is currently rendered.
-  function findLoadMoreButton(): HTMLButtonElement | null {
-    return document.querySelector('.pagefind-ui__button') as HTMLButtonElement | null;
-  }
-
-  // Replace the count in the Pagefind message with any value: a number, saved string, or "…".
-  function setResultCount(count: string | number) {
-    document.querySelectorAll('.pagefind-ui__message:not(.no-filtered-results)').forEach(msg => {
-      msg.textContent = (msg.textContent || '').replace(/\d[\d,]*|\u2026/, String(count));
-    });
+  function setResultCount(message: Element, count: string | number) {
+    const text = message.textContent ?? '';
+    const updated = text.replace(/\d[\d,]*|…/, String(count));
+    if (updated !== text) message.textContent = updated;
   }
 
   function isResultMatchingFilter(href: string, filter: string): boolean {
@@ -549,20 +387,13 @@ import Default from '@astrojs/starlight/components/Search.astro';
     return true;
   }
 
-  function showNoResultsMessage(filter: string) {
-    const resultsContainer = document.querySelector('.pagefind-ui__results');
-    if (resultsContainer && !resultsContainer.querySelector('.no-filtered-results')) {
+  function showNoResultsMessage(resultsContainer: Element) {
+    if (!resultsContainer.querySelector('.no-filtered-results')) {
       const noResultsMsg = document.createElement('div');
       noResultsMsg.className = 'pagefind-ui__message no-filtered-results';
-      noResultsMsg.textContent = `No results found in "${filter}"`;
+      noResultsMsg.textContent = `No results found in "${currentFilter}"`;
       resultsContainer.appendChild(noResultsMsg);
     }
   }
 
-  function removeNoResultsMessage() {
-    const noResultsMsg = document.querySelector('.no-filtered-results');
-    if (noResultsMsg) {
-      noResultsMsg.remove();
-    }
-  }
 </script>
