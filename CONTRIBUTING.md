@@ -35,20 +35,18 @@ This guide explains how to contribute content to the UDS documentation site. It 
 Product docs are sourced from upstream repositories registered in `src/products.json`. If you need to change content for a product, make the update in its upstream repo. This site ingests those docs via automation (see `src/build/integration.ts`). Sidebar structure and labels are defined by each upstream repo's `docs/docs.config.json`.
 
 ## Local Development
-Prereqs:
-- Node.js (we recommend Node 20+). If unsure, match CI: check `.github/workflows/` or use Node 20/22/24.
+[Install mise](https://mise.jdx.dev/getting-started.html), then run these commands from the repository root:
 
-Install and run:
 ```bash
-  npm install
-  npm run dev     # Start local dev server
-  # Optional:
-  npm run build    # Validates (astro check) and builds site
-  npm run preview # Serves the production build locally
+mise trust
+mise install
+mise run deps
+mise run dev
 ```
 
-Notes:
-- `npm run build` runs `astro check` and builds, which will catch broken links via the `starlight-links-validator` plugin and schema issues.
+`mise.toml` pins the tools used locally and in CI. `mise run build` imports upstream docs, runs `astro check`, and builds the site, catching broken links and schema issues. Use `mise run preview` to serve that build locally.
+
+To opt into checking changes to `renovate.json5` before commit, run `mise exec -- hk install --mise`. The hook runs the same `mise run validate:renovate` task as CI.
 
 ## Content Structure
 - Each product's docs live under `src/content/docs/{contentDir}/`, pulled from its upstream repo.
@@ -209,7 +207,7 @@ Different versions of a product can have different `sidebarOrder`; the config is
 
 4. **Add `description` frontmatter to all docs pages** in the upstream repo. Every page must have a description before the product is added. See [LLM-Friendly Documentation](#llm-friendly-documentation) for guidance on writing good descriptions.
 
-5. **Run `npm run build`** to verify everything wires up (sidebar, links, search filtering).
+5. **Run `mise run build`** to verify everything wires up (sidebar, links, search filtering).
 
 > [!NOTE]
 > `customSets`, `promote`, and the `## Products` listing in `astro.config.mjs` are all auto-derived from `PRODUCTS`, `sidebarOrder`, and each product's `description`. You do not need to update `astro.config.mjs` manually when adding a new product.
@@ -259,26 +257,27 @@ This causes the integration pipeline to clone that branch instead. Remove `branc
 To develop against a local copy of a product repo without pushing to a branch, use the `DOCS_OVERRIDES` environment variable. The key is the repo name (last segment of the `repo` path):
 
 ```bash
-DOCS_OVERRIDES="uds-cli=/path/to/uds-cli" npm run build
+DOCS_OVERRIDES="uds-cli=/path/to/uds-cli" mise run build
 # Multiple overrides:
-DOCS_OVERRIDES="uds-core=/path/to/uds-core;uds-cli=/path/to/uds-cli" npm run build
+DOCS_OVERRIDES="uds-core=/path/to/uds-core;uds-cli=/path/to/uds-cli" mise run build
 ```
 
 To also use a local path for a specific archived version, append `@tag` to the repo name. Without a version-specific key, archived versions are always cloned from GitHub at their tag; there is no fallback to the repo-level key:
 
 ```bash
 # Latest uses ../uds-core, v0.62.0 uses a different local path:
-DOCS_OVERRIDES="uds-core=/path/to/uds-core;uds-core@v0.62.0=/path/to/uds-core-old" npm run build
+DOCS_OVERRIDES="uds-core=/path/to/uds-core;uds-core@v0.62.0=/path/to/uds-core-old" mise run build
 
 # Latest cloned from GitHub, but v0.62.0 uses a local path:
-DOCS_OVERRIDES="uds-core@v0.62.0=/path/to/uds-core-old" npm run build
+DOCS_OVERRIDES="uds-core@v0.62.0=/path/to/uds-core-old" mise run build
 ```
 
 The integration pipeline will copy from your local path instead of cloning from GitHub. This is the fastest way to preview docs changes locally; no commit or push required.
 
 ## Checks Before Opening a PR
-- **Build locally**: `npm run build` (runs `astro check` + build).
-- **Run tests**: `npm test` (builds the site and runs Playwright E2E tests against it).
+- **Build locally**: `mise run build` runs `astro check` and builds the site.
+- **Validate Renovate changes**: `mise run validate:renovate` checks `renovate.json5`.
+- **Run tests**: Install Chromium with `mise run playwright:install`, then run `mise run test` (unit tests, site build, and Playwright E2E tests). For unit tests only, use `mise run test:unit`.
 - **Validate links**: Broken internal links will fail due to `starlight-links-validator` integration.
 - **Review navigation**: Confirm the page appears in the expected sidebar section.
 - **Review home page** (if updated): Verify card links render and route correctly.
@@ -287,12 +286,12 @@ The integration pipeline will copy from your local path instead of cloning from 
 ## Submitting a PR
 1. **Create an issue** (for larger changes) describing motivation and scope. Small fixes may skip this.
 2. **Create a branch** and implement changes.
-3. **Run local checks**: `npm run build`.
+3. **Run local checks**: See [Checks Before Opening a PR](#checks-before-opening-a-pr).
 4. **Open a PR** against `main` with a clear title and summary of changes.
 5. **Address review feedback** promptly. Keep discussions focused on user impact and clarity.
 
 ## Troubleshooting
-- Port already in use when running `npm run dev`:
+- Port already in use when running `mise run dev`:
   - Stop other local servers or specify a different port via Astro CLI flags.
 - Broken links caught on build:
   - Fix path typos or add a redirect if the page moved.

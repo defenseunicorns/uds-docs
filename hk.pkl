@@ -1,0 +1,15 @@
+// Copyright 2026 Defense Unicorns
+// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-Defense-Unicorns-Commercial
+
+amends "package://github.com/jdx/hk/releases/download/v2.0.0/hk@2.0.0#/Config.pkl"
+
+hooks {
+    ["pre-commit"] {
+        steps {
+            ["renovate-config"] {
+                check = "mise run validate:renovate"
+                glob = List("renovate.json5")
+            }
+        }
+    }
+}

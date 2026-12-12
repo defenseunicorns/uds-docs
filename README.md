@@ -10,9 +10,8 @@ This is the UDS documentation site, built with [Starlight](https://starlight.ast
 
 Most reference documentation is sourced from upstream repositories (see “Document Sourcing” below). If you are updating reference docs, change them in their upstream repos rather than here.
 
-In order to get started with local development, the simplest way to do so is by utilizing your usual `npm install` and 
-`npm run dev` commands, as described below. You may also build this project as a Zarf package/UDS bundle. Please ensure 
-you build and tag the image as `uds-docs`:
+For local development, follow the [mise setup in CONTRIBUTING.md](CONTRIBUTING.md#local-development), then run `mise run dev`.
+You may also build this project as a Zarf package/UDS bundle. Build and tag the image as `uds-docs`:
 
 `docker build -t uds-docs:latest .`
 
@@ -58,15 +57,17 @@ To update docs for a product, make the change in its upstream repository. See `C
 
 All commands are run from the root of the project, from a terminal:
 
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `npm install`             | Installs dependencies                            |
-| `npm run dev`             | Starts local dev server at `localhost:4321`      |
-| `npm run build`           | Build your production site to `./dist/`          |
-| `npm run preview`         | Preview your build locally, before deploying     |
-| `npm test`                | Build site and run Playwright E2E tests          |
-| `npm run astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `npm run astro -- --help` | Get help using the Astro CLI                     |
+| Command                             | Action                                              |
+| :---------------------------------- | :-------------------------------------------------- |
+| `mise run deps`                     | Install npm dependencies from the lockfile          |
+| `mise run dev`                      | Start the local dev server at `localhost:4321`      |
+| `mise run build`                    | Build the production site to `./dist/`              |
+| `mise run preview`                  | Preview the production build locally                |
+| `mise run validate:renovate`        | Validate the Renovate configuration                 |
+| `mise run playwright:install`       | Install Chromium for E2E tests                      |
+| `mise run test`                     | Run unit tests, build the site, and run E2E tests   |
+| `mise run test:unit`                | Run unit tests only                                 |
+| `mise exec -- npm run astro -- ...` | Run Astro CLI commands, such as `check` or `--help` |
 
 - [Starlight’s docs](https://starlight.astro.build/)
 - [Astro documentation](https://docs.astro.build)

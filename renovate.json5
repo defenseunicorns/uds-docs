@@ -12,6 +12,11 @@
   "prHourlyLimit": 0,
   "packageRules": [
     {
+      "matchJsonata": ["manager in ['mise', 'github-actions'] or (manager = 'custom.regex' and packageFile = 'mise.toml' and depName = 'renovate')"],
+      "groupName": "Support dependencies",
+      "groupSlug": "support-deps"
+    },
+    {
       "matchManagers": ["npm"],
       "matchFileNames": ["package-lock.json"],
       "matchPackageNames": ["!typescript", "!@astrojs/check"],
@@ -45,6 +50,13 @@
     }
   ],
   "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^mise\\.toml$/"],
+      "matchStrings": ["npx --yes --package renovate@(?<currentValue>[^\\s\"]+) -- renovate-config-validator"],
+      "depNameTemplate": "renovate",
+      "datasourceTemplate": "npm"
+    },
     // Matches a ghcr.io repository (including oci://) and captures the next ref version, even if it spans multiple package blocks.
     {
       "customType": "regex",
