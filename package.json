@@ -46,6 +46,6 @@
   },
   "overrides": {
     "vite": "$vite",
-    "satteri": "0.11.7"
+    "satteri": "0.12.0"
   }
 }
